@@ -1,5 +1,15 @@
 import Foundation
 
+enum CADStandardView: String, CaseIterable, Identifiable {
+    case isometric, top, bottom, front, back, left, right
+    static let shortcuts: [(view: CADStandardView, key: Character)] = [
+        (.front, "1"), (.back, "2"), (.left, "3"), (.right, "4"),
+        (.top, "5"), (.bottom, "6"), (.isometric, "7")
+    ]
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+}
+
 enum CADNavigationPreset: String, CaseIterable, Identifiable {
     case solidWorks
     case nx

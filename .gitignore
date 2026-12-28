@@ -17,3 +17,6 @@ xcuserdata/
 *.cer
 .env
 .env.*
+*.p8
+*.xcarchive/
+*.ipa

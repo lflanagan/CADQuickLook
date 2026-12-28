@@ -1,0 +1,301 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main
+struct CADQuickLookApp: App {
+    init() {
+        CADModelCache.performLaunchMaintenance()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            DocumentViewer()
+                .preferredColorScheme(.dark)
+        }
+    }
+}
+
+private struct DocumentViewer: View {
+    private static let formats = ["step", "stp", "iges", "igs", "brep", "stl", "dxf"]
+    private static let types = formats.flatMap { UTType.types(tag: $0, tagClass: .filenameExtension, conformingTo: .data) }
+    private static let sample = Bundle.main.url(forResource: "Flange", withExtension: "step")
+
+    @State private var picking = false
+    @State private var asset: CADModelAsset?
+    @State private var loading: URL?
+    @State private var failure: String?
+    @State private var options = CADDisplayOptions.default
+    @State private var perspective = CADPreferences.cameraProjection == .perspective
+    @State private var pivot = CADPreferences.orbitPivot
+    @State private var settings = false
+    @State private var selectionMode = CADSelectionMode.automatic
+    @State private var snap: CADStandardView?
+    @State private var fitRequest = 0
+    @State private var measurement: SmartMeasurementResult?
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                RadialGradient(colors: [Color(red: 0.15, green: 0.19, blue: 0.24), Color(white: 0.055)],
+                               center: .center, startRadius: 0, endRadius: 510)
+                    .ignoresSafeArea()
+                if let loading {
+                    VStack(spacing: 18) {
+                        ProgressView("Opening \(loading.lastPathComponent)")
+                        Button("Cancel") { self.loading = nil }
+                    }
+                } else if let asset {
+                    ModelView(asset: asset, options: options, perspective: !asset.isPlanar && perspective,
+                              snap: snap, fitRequest: fitRequest, selectionMode: selectionMode) { measurement = $0 }
+                        .id(ObjectIdentifier(asset))
+                        .overlay {
+                            if !asset.isPlanar {
+                                GeometryReader { proxy in
+                                    viewMenu(side: TouchViewer.cubeSide(in: proxy.size))
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                                }
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            if let measurement {
+                                MeasurementReadout(result: measurement)
+                                    .id(measurement.clipboardText)
+                                    .padding()
+                            }
+                        }
+                } else {
+                    ContentUnavailableView {
+                        Label("CADQuickLook", systemImage: "cube.transparent")
+                    } description: {
+                        Text("View STEP, IGES, BREP, STL and DXF files.")
+                    } actions: {
+                        Button("Open File", systemImage: "folder") { picking = true }
+                            .keyboardShortcut("o")
+                            .buttonStyle(.glassProminent)
+                        if let sample = Self.sample {
+                            Button("Try Sample Model") { open(sample) }
+                        }
+                        if let drawing = Bundle.main.url(forResource: "Flange", withExtension: "dxf") {
+                            Button("Try Sample Drawing") { open(drawing) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(asset?.url.lastPathComponent ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let asset {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close", systemImage: "xmark") { self.asset = nil }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Open File", systemImage: "folder") { picking = true }
+                            .keyboardShortcut("o")
+                    }
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") {
+                            snap = nil
+                            fitRequest += 1
+                        }
+                        .keyboardShortcut("0")
+                        if !asset.isPlanar {
+                            Spacer()
+                            Menu("Display", systemImage: "square.3.layers.3d") {
+                                Picker("Shading", selection: $options.shading) {
+                                    ForEach(CADShadingMode.allCases) { mode in
+                                        if !asset.isMesh || mode == .shadedWithoutEdges || mode == .unshaded || mode == .translucent {
+                                            Text(mode.title).tag(mode)
+                                        }
+                                    }
+                                }
+                                if !asset.isMesh {
+                                    Button("Toggle Edges") {
+                                        options.shading = options.shading == .shadedWithoutEdges ? .shadedWithEdges : .shadedWithoutEdges
+                                    }
+                                    .keyboardShortcut("e", modifiers: [])
+                                    Picker("Hidden edges", selection: $options.hiddenEdges) {
+                                        ForEach(CADHiddenEdgeMode.allCases) { Text($0.title).tag($0) }
+                                    }
+                                    Picker("Tangent edges", selection: $options.tangentEdges) {
+                                        ForEach(CADTangentEdgeMode.allCases) { Text($0.title).tag($0) }
+                                    }
+                                }
+                            }
+                        }
+                        if !asset.isMesh {
+                            Spacer()
+                            Button("Measurement Settings", systemImage: "ruler") { settings = true }
+                                .tint(selectionMode == .automatic ? nil : .orange)
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $settings) {
+            MeasurementSettings(mode: $selectionMode, isPlanar: asset?.isPlanar ?? false)
+        }
+        .onChange(of: options) { _, value in
+            if let asset, !asset.isMesh, !asset.isPlanar { CADPreferences.setDisplayOptions(value) }
+        }
+        .onChange(of: perspective) { _, value in
+            CADPreferences.setCameraProjection(value ? .perspective : .orthographic)
+        }
+        .onChange(of: pivot) { _, value in CADPreferences.setOrbitPivot(value) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: Self.types) { result in
+            do { open(try result.get()) }
+            catch { failure = error.localizedDescription }
+        }
+        .onOpenURL(perform: open)
+        #if DEBUG
+        .onAppear {
+            if CommandLine.arguments.contains("-openSample"), let sample = Self.sample {
+                open(sample)
+            }
+        }
+        #endif
+        .task(id: loading) {
+            guard let url = loading else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let model = try await CADImportGate.run { try await CADModelAsset.load(url: url) }
+                try Task.checkCancellation()
+                if model.isMesh {
+                    options = CADDisplayOptions(shading: .shadedWithoutEdges)
+                } else {
+                    options = model.isPlanar ? .default : CADPreferences.displayOptions
+                }
+                asset = model
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = error.localizedDescription
+            }
+            loading = nil
+        }
+        .alert("Couldn’t Open File", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    // Keep the live SceneKit cube visible under one large touch target.
+    private func viewMenu(side: CGFloat) -> some View {
+        Menu {
+            Toggle("Perspective", isOn: $perspective)
+                .keyboardShortcut("p", modifiers: [])
+            Menu("Orbit about") {
+                Picker("Pivot", selection: $pivot) {
+                    Text("Origin").tag(CADOrbitPivotMode.origin)
+                    Text("Model centre").tag(CADOrbitPivotMode.modelCenter)
+                    Text("Touch point").tag(CADOrbitPivotMode.cursor)
+                }
+            }
+            Divider()
+            ForEach(CADStandardView.shortcuts, id: \.view) { shortcut in
+                Button(shortcut.view.title) {
+                    snap = shortcut.view
+                    fitRequest += 1
+                }
+                .keyboardShortcut(KeyEquivalent(shortcut.key))
+            }
+        } label: {
+            Color.clear
+                .frame(width: side, height: side)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("View")
+    }
+
+    private func open(_ url: URL) {
+        guard url.isFileURL, Self.formats.contains(url.pathExtension.lowercased()) else {
+            failure = "Choose a STEP, IGES, BREP, STL or DXF file."
+            return
+        }
+        asset = nil
+        measurement = nil
+        selectionMode = .automatic
+        snap = nil
+        loading = url
+    }
+}
+
+private struct MeasurementReadout: View {
+    let result: SmartMeasurementResult
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = result.clipboardText
+            copied = true
+        } label: {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("\(result.label)  \(result.value.formatted)")
+                    if let label = result.detailLabel, let value = result.detailValue {
+                        Text("\(label)  \(value.formatted)").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .monospacedDigit()
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            }
+        }
+        .buttonStyle(.glass)
+        .accessibilityHint("Copy measurement")
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(1))
+            copied = false
+        }
+    }
+}
+
+private struct MeasurementSettings: View {
+    @Binding var mode: CADSelectionMode
+    let isPlanar: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var unit = CADPreferences.lengthUnit
+    @State private var circular = CADPreferences.circularMeasure
+    @State private var pair = CADPreferences.pairMeasure
+    @State private var precision = CADPreferences.measurementPrecision
+    @State private var details = CADPreferences.showsMeasurementDetails
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Select", selection: $mode) {
+                    ForEach(CADSelectionMode.allCases, id: \.self) { mode in
+                        if !isPlanar || mode != .faces { Text(mode.rawValue.capitalized).tag(mode) }
+                    }
+                }
+                Picker("Units", selection: $unit) {
+                    ForEach(CADLengthUnit.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Precision", selection: $precision) {
+                    ForEach(CADMeasurementPrecision.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Circles and cylinders", selection: $circular) {
+                    ForEach(CADCircularMeasure.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Two selections", selection: $pair) {
+                    ForEach(CADPairMeasure.allCases) { Text($0.title).tag($0) }
+                }
+                Section {
+                    Toggle("Show details", isOn: $details)
+                } footer: {
+                    Text("Tap an edge, vertex or face to measure it. Hold and drag to preview a selection. Tap a second feature to measure between them, or tap empty space to clear.")
+                }
+            }
+            .navigationTitle("Measurements")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+        .presentationDetents([.medium, .large])
+        .onChange(of: unit) { _, value in CADPreferences.setLengthUnit(value) }
+        .onChange(of: circular) { _, value in CADPreferences.setCircularMeasure(value) }
+        .onChange(of: pair) { _, value in CADPreferences.setPairMeasure(value) }
+        .onChange(of: precision) { _, value in CADPreferences.setMeasurementPrecision(value) }
+        .onChange(of: details) { _, value in CADPreferences.setShowsMeasurementDetails(value) }
+    }
+}

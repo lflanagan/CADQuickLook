@@ -79,6 +79,10 @@ for entitlements in "$STAGE_DIR/app.entitlements" "$STAGE_DIR/extension.entitlem
 done
 
 /usr/bin/ditto "$BUILT_APP" "$APP_BUNDLE"
+# Remove the linker's local object paths before signing the public binaries.
+for executable in "$APP_BUNDLE"/Contents/{MacOS/*,PlugIns/*.appex/Contents/MacOS/*}; do
+  xcrun strip -S "$executable"
+done
 mkdir -p "$APP_BUNDLE/Contents/Resources"
 cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APP_BUNDLE/Contents/Resources/"
 

@@ -1,4 +1,8 @@
+#if os(iOS)
+import UIKit
+#else
 import AppKit
+#endif
 import Foundation
 import simd
 
@@ -732,8 +736,16 @@ struct DXFDrawing {
             let hue = Double(group) * 15 / 360
             let value = [1.0, 0.65, 0.5, 0.35, 0.2][step / 2]
             let saturation = step % 2 == 0 ? 1.0 : 0.5
+            #if os(iOS)
+            let color = UIColor(hue: hue, saturation: saturation, brightness: value, alpha: 1)
+            var red, green, blue: CGFloat
+            (red, green, blue) = (0, 0, 0)
+            color.getRed(&red, green: &green, blue: &blue, alpha: nil)
+            return SIMD3(Float(red), Float(green), Float(blue))
+            #else
             let color = NSColor(calibratedHue: hue, saturation: saturation, brightness: value, alpha: 1)
             return SIMD3<Float>(Float(color.redComponent), Float(color.greenComponent), Float(color.blueComponent))
+            #endif
         case 250...255:
             return SIMD3<Float>(repeating: Float(0.2 + 0.16 * Double(aci - 250)))
         default:

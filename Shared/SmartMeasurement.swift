@@ -291,3 +291,7 @@ enum CADValueFormatter {
         String(format: "%.\(CADPreferences.measurementPrecision.fractionDigits ?? 2)f°", degrees)
     }
 }
+
+extension SCNVector3 {
+    var simdVector: SIMD3<Float> { SIMD3<Float>(Float(x), Float(y), Float(z)) }
+}

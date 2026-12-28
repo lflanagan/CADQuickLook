@@ -94,11 +94,16 @@ enum CADMeshQuality {
     /// 2.5 GB) for thumbnails, which Finder requests in bulk.
     var memoryBudgetBytes: UInt64 {
         let physical = ProcessInfo.processInfo.physicalMemory
+        #if os(iOS)
+        // Leave headroom for the SceneKit buffers created after import.
+        return physical / 4
+        #else
         let gigabyte: UInt64 = 1 << 30
         switch self {
         case .full: return max(4 * gigabyte, physical / 2)
         case .thumbnail: return max(5 * gigabyte / 2, physical / 4)
         }
+        #endif
     }
 }
 

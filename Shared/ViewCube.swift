@@ -1,13 +1,14 @@
+#if os(iOS)
+import UIKit
+private typealias CubeColor = UIColor
+#else
 import AppKit
+private typealias CubeColor = NSColor
+#endif
 import SceneKit
 import simd
 
-enum CADStandardView: String, CaseIterable, Identifiable {
-    case isometric, top, bottom, front, back, left, right
-    var id: Self { self }
-    var title: String { rawValue.capitalized }
-}
-
+#if os(macOS)
 @MainActor
 final class CADOrientationWidgetView: NSView, NSMenuDelegate {
     var onSnap: ((CADStandardView) -> Void)? {
@@ -277,8 +278,10 @@ final class CADOrientationWidgetView: NSView, NSMenuDelegate {
     }
 }
 
+#endif
+
 @MainActor
-private final class CADOrientationCubeSceneView: SCNView {
+final class CADOrientationCubeSceneView: SCNView {
     var onSnap: ((CADStandardView) -> Void)?
     var onSnapCorner: ((SIMD3<Float>) -> Void)?
     var cameraOrientation = CADSceneFactory.cameraOrientation(offset: CADSceneFactory.defaultCameraOffset) {
@@ -290,13 +293,14 @@ private final class CADOrientationCubeSceneView: SCNView {
     private let halfSize: Float = 0.67
     private let cornerRadius: CGFloat = 0.3
 
-    override init(frame frameRect: NSRect, options: [String: Any]? = nil) {
+    override init(frame frameRect: CGRect, options: [String: Any]? = nil) {
         super.init(frame: frameRect, options: options)
         configureScene()
     }
 
     required init?(coder: NSCoder) { nil }
 
+    #if os(macOS)
     private var trackingArea: NSTrackingArea?
     private var hoveredNode: SCNNode?
 
@@ -314,7 +318,7 @@ private final class CADOrientationCubeSceneView: SCNView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        setHovered(clickableNode(at: event))
+        setHovered(clickableNode(at: convert(event.locationInWindow, from: nil)))
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -325,7 +329,11 @@ private final class CADOrientationCubeSceneView: SCNView {
         // The cube turns under the cursor after a snap, so drop the highlight
         // now; the next mouse move re-evaluates it.
         setHovered(nil)
-        guard let hit = clickableNode(at: event), let name = hit.name else { return }
+        snap(at: convert(event.locationInWindow, from: nil))
+    }
+
+    private func snap(at point: CGPoint) {
+        guard let hit = clickableNode(at: point), let name = hit.name else { return }
         if name.hasPrefix("view:"), let view = CADStandardView(rawValue: String(name.dropFirst(5))) {
             onSnap?(view)
         } else if name == "corner" {
@@ -334,8 +342,7 @@ private final class CADOrientationCubeSceneView: SCNView {
     }
 
     /// The face or corner pad under the cursor, if any.
-    private func clickableNode(at event: NSEvent) -> SCNNode? {
-        let point = convert(event.locationInWindow, from: nil)
+    private func clickableNode(at point: CGPoint) -> SCNNode? {
         let hits = hitTest(point, options: [
             .categoryBitMask: 2,
             .searchMode: SCNHitTestSearchMode.closest.rawValue
@@ -354,9 +361,11 @@ private final class CADOrientationCubeSceneView: SCNView {
         needsDisplay = true
     }
 
+    #endif
+
     private func configureScene() {
         let scene = SCNScene()
-        scene.background.contents = NSColor.clear
+        scene.background.contents = CubeColor.clear
         backgroundColor = .clear
         allowsCameraControl = false
         autoenablesDefaultLighting = false
@@ -382,7 +391,7 @@ private final class CADOrientationCubeSceneView: SCNView {
         // of each side and small round pads on the corners.
         let cube = SCNBox(width: 1.34, height: 1.34, length: 1.34, chamferRadius: cornerRadius)
         let baseMaterial = SCNMaterial()
-        baseMaterial.diffuse.contents = NSColor(calibratedWhite: 0.20, alpha: 1)
+        baseMaterial.diffuse.contents = CubeColor(white: 0.20, alpha: 1)
         baseMaterial.metalness.contents = 0.1
         baseMaterial.roughness.contents = 0.64
         cube.materials = [baseMaterial]
@@ -415,7 +424,7 @@ private final class CADOrientationCubeSceneView: SCNView {
                     let pad = SCNPlane(width: 0.3, height: 0.3)
                     pad.cornerRadius = 0.15
                     let material = SCNMaterial()
-                    material.diffuse.contents = NSColor(calibratedWhite: 0.34, alpha: 1)
+                    material.diffuse.contents = CubeColor(white: 0.34, alpha: 1)
                     material.roughness.contents = 0.72
                     material.isDoubleSided = false
                     pad.materials = [material]
@@ -457,7 +466,7 @@ private final class CADOrientationCubeSceneView: SCNView {
         scene.rootNode.addChildNode(node)
     }
 
-    private func addAxis(label: String, direction: SIMD3<Float>, color: NSColor, to scene: SCNScene) {
+    private func addAxis(label: String, direction: SIMD3<Float>, color: CubeColor, to scene: SCNScene) {
         let material = SCNMaterial()
         material.diffuse.contents = color
         material.emission.contents = color
@@ -495,11 +504,28 @@ private final class CADOrientationCubeSceneView: SCNView {
         scene.rootNode.addChildNode(textNode)
     }
 
+    #if os(iOS)
+    private func faceImage(_ title: String) -> UIImage {
+        let size = CGSize(width: 160, height: 160)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            UIColor(white: 0.28, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 14).fill()
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: title.count > 5 ? 34 : 40, weight: .semibold),
+                .foregroundColor: UIColor.white
+            ]
+            let label = title as NSString
+            let textSize = label.size(withAttributes: attributes)
+            label.draw(at: CGPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2),
+                       withAttributes: attributes)
+        }
+    }
+    #else
     private func faceImage(_ title: String) -> NSImage {
         let size = NSSize(width: 160, height: 160)
         let image = NSImage(size: size)
         image.lockFocus()
-        NSColor(calibratedWhite: 0.28, alpha: 1).setFill()
+        CubeColor(white: 0.28, alpha: 1).setFill()
         NSBezierPath(roundedRect: NSRect(origin: .zero, size: size), xRadius: 14, yRadius: 14).fill()
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: title.count > 5 ? 25 : 30, weight: .semibold),
@@ -514,6 +540,8 @@ private final class CADOrientationCubeSceneView: SCNView {
         return image
     }
 
+    #endif
+
     /// Mirrors the main camera's orientation (including roll) so the cube
     /// always shows exactly how the model is oriented on screen.
     private func updateCamera() {
@@ -524,6 +552,7 @@ private final class CADOrientationCubeSceneView: SCNView {
     }
 }
 
+#if os(macOS)
 /// A menu row that applies its choice on click and leaves the menu open.
 /// NSMenu closes after any ordinary item is chosen; an item with a custom
 /// view handles its own clicks, so this one draws like a standard row
@@ -575,3 +604,4 @@ private final class CADMenuChoiceView: NSView {
         return true
     }
 }
+#endif

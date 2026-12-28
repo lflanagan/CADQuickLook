@@ -227,7 +227,10 @@ struct CADModelCache: Sendable {
     func storeInBackground(_ entry: Entry, key: String, source: URL, options: CADMeshOptions) {
         let meta = Self.keyMeta(options: options)
         let cache = self
+        // Retain access before the viewer releases its Files picker grant.
+        let scoped = source.startAccessingSecurityScopedResource()
         Task.detached(priority: .utility) {
+            defer { if scoped { source.stopAccessingSecurityScopedResource() } }
             guard (try? cache.key(for: source, meta: meta)) == key else { return }
             cache.store(entry, key: key)
         }

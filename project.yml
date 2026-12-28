@@ -7,8 +7,8 @@ options:
   xcodeVersion: "26.0"
   createIntermediateGroups: true
 
-settings:
-  base:
+settingGroups:
+  macOS:
     ARCHS: arm64
     CLANG_CXX_LANGUAGE_STANDARD: c++20
     HEADER_SEARCH_PATHS:
@@ -75,6 +75,7 @@ targets:
           - Bridge/CADQuickLook-Bridging-Header.h
       - path: Shared
     settings:
+      groups: [macOS]
       base:
         CODE_SIGN_ENTITLEMENTS: CADQuickLook/CADQuickLook.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.liamflanagan.CADQuickLook
@@ -101,6 +102,7 @@ targets:
           - CADQuickLook-Bridging-Header.h
       - path: Shared
     settings:
+      groups: [macOS]
       base:
         CODE_SIGN_ENTITLEMENTS: Extensions/Extension.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.liamflanagan.CADQuickLook.Preview
@@ -123,6 +125,7 @@ targets:
           - CADQuickLook-Bridging-Header.h
       - path: Shared
     settings:
+      groups: [macOS]
       base:
         CODE_SIGN_ENTITLEMENTS: Extensions/Extension.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.liamflanagan.CADQuickLook.Thumbnail
@@ -135,7 +138,74 @@ targets:
         SKIP_INSTALL: YES
         SWIFT_OBJC_BRIDGING_HEADER: CADQuickLook/Bridge/CADQuickLook-Bridging-Header.h
 
+  CADQuickLookiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: iOS
+      - path: CADQuickLook/Bridge
+        excludes:
+          - CADQuickLook-Bridging-Header.h
+      - path: Shared
+        includes:
+          - CADImportGate.swift
+          - CADPicker.swift
+          - CADSceneView.swift
+          - CADOverlay.swift
+          - ViewCube.swift
+          - CADModelAsset.swift
+          - CADModelCache.swift
+          - CADNavigationPreset.swift
+          - CADSceneFactory.swift
+          - DXFDrawing.swift
+          - SmartMeasurement.swift
+    settings:
+      base:
+        CLANG_CXX_LANGUAGE_STANDARD: c++20
+        GCC_OPTIMIZATION_LEVEL: 2
+        ARCHS: arm64
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.liamflanagan.CADQuickLook.ios
+        PRODUCT_NAME: CADQuickLook
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: Apple Development
+        INFOPLIST_FILE: iOS/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: CADQuickLook/Bridge/CADQuickLook-Bridging-Header.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OCCT_BUILD: $(SRCROOT)/.build/ios/$(PLATFORM_NAME)
+        SYSTEM_HEADER_SEARCH_PATHS: '"$(OCCT_BUILD)/include/opencascade"'
+        LIBRARY_SEARCH_PATHS: '"$(OCCT_BUILD)/mac64/clang/lib"'
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/Frameworks"
+        OTHER_LDFLAGS: >-
+          -lTKDESTEP -lTKDEIGES -lTKDESTL -lTKDE -lTKXSBase -lTKXCAF -lTKVCAF
+          -lTKCAF -lTKLCAF -lTKCDF -lTKMesh -lTKShHealing -lTKBool -lTKBO -lTKPrim
+          -lTKHLR -lTKV3d -lTKService -lTKTopAlgo -lTKBRep -lTKGeomAlgo -lTKGeomBase
+          -lTKG3d -lTKG2d -lTKMath -lTKernel
+
+  CADQuickLookiOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources: [iOSTests]
+    dependencies:
+      - target: CADQuickLookiOS
+    settings:
+      base:
+        ARCHS: arm64
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.liamflanagan.CADQuickLook.ios.tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/CADQuickLook.app/CADQuickLook
+
 schemes:
+  CADQuickLookiOS:
+    build:
+      targets:
+        CADQuickLookiOS: all
+    test:
+      targets:
+        - CADQuickLookiOSTests
   CADQuickLook:
     build:
       targets:
