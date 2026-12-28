@@ -17,9 +17,12 @@ class CADSceneView: SCNView {
     /// pickable, as in Onshape.)
     private(set) var displayOptions = CADDisplayOptions.default
 
+    /// The Mac viewer overrides this to follow the system appearance.
+    var drawingInk: CADDrawingInk { .fixed }
+
     func applyDisplayOptions(_ options: CADDisplayOptions) {
         displayOptions = options
-        if let scene { CADSceneFactory.apply(options, to: scene) }
+        if let scene { CADSceneFactory.apply(options, to: scene, drawingInk: drawingInk) }
     }
 
     var onHover: ((SmartSelectionTarget?) -> Void)?
