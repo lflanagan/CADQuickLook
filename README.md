@@ -12,7 +12,7 @@ The iOS 26+ app opens STEP, IGES, BREP, STL and DXF from Files. Choose **Try Sam
 - Use the ruler to choose a selection filter, units, precision, radius or diameter, distance or angle and additional details. Choose **Edges** when a nearby vertex keeps getting selected.
 - DXF supports individual edges and vertex-to-vertex distance. STL is mesh-only.
 
-The [GitHub release](https://github.com/lflanagan/CADQuickLook/releases/latest) includes an unsigned iOS IPA. Sign it with your own certificate and provisioning profile before installing, or build from source.
+Look for the unsigned iOS IPA in [GitHub Releases](https://github.com/lflanagan/CADQuickLook/releases). Sign it with your own certificate and provisioning profile before installing, or build from source.
 
 Build on Apple silicon with Xcode 26 or later. The first build compiles Open CASCADE 7.9.3 from source for the selected SDK. The libraries stay in `.build/ios` and can be reused across app builds.
 
@@ -72,6 +72,8 @@ SIGNING_IDENTITY="Developer ID Application: …" ./script/package_release.sh
 3. Set the matching marketing version in `iOS/Info.plist`, then run `./script/build_ios_occt.sh iphoneos`, `xcodegen generate` and `./script/package_ios.sh`.
 4. `gh release create vX.Y.Z dist/CADQuickLook-X.Y.Z-arm64.zip dist/CADQuickLook-X.Y.Z-iOS-unsigned.ipa --title "CADQuickLook X.Y.Z" --notes-file notes.md`
 5. The `Publish Sparkle appcast` workflow signs the archive with the Ed25519 key in the `SPARKLE_PRIVATE_KEY` repository secret and uploads `appcast.xml` to the release, which the app reads from `releases/latest/download/appcast.xml`. To do the same locally with the key in your Keychain, run `./script/publish_appcast.sh vX.Y.Z`.
+
+For an iOS-only release, use the tag `vX.Y.Z-ios` and `gh release create --prerelease --latest=false` with the unsigned IPA. This keeps the latest Mac release and its Sparkle feed in place.
 
 The Ed25519 key pair is created once with Sparkle's `generate_keys` (found under `.build/*/SourcePackages/artifacts/sparkle/Sparkle/bin/` after a build); the public half lives in `SUPublicEDKey` in `Info.plist`. Back up the private key: without it, existing installs can no longer verify updates.
 
