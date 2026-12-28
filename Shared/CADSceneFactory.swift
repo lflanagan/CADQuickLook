@@ -10,6 +10,21 @@ private typealias SceneFont = NSFont
 import SceneKit
 import simd
 
+/// What a DXF drawing's strokes and text are coloured to show up on.
+enum CADDrawingInk {
+    /// A backdrop that is always dark (iOS, thumbnails): light default ink,
+    /// layer colours exactly as in the file.
+    case fixed
+    /// The Mac viewer's backdrop, which follows the system appearance.
+    case lightAppearance, darkAppearance
+}
+
+/// Material for an explicit DXF layer/entity colour. Remembers the file's
+/// colour so it can be adjusted again when the appearance changes.
+private final class DXFLayerMaterial: SCNMaterial, @unchecked Sendable {
+    var layerColor = SIMD3<Float>.zero
+}
+
 enum CADSceneFactory {
     static let surfaceNodeName = "CADSurface"
     static let edgeNodeName = "CADEdges"
@@ -46,7 +61,8 @@ enum CADSceneFactory {
 
     /// Applies display options to a scene built by `makeScene`. Only material
     /// properties and node visibility change; geometry is never rebuilt.
-    static func apply(_ options: CADDisplayOptions, to scene: SCNScene) {
+    /// `drawingInk` must stay `.fixed` for anything but a DXF drawing.
+    static func apply(_ options: CADDisplayOptions, to scene: SCNScene, drawingInk: CADDrawingInk = .fixed) {
         guard let modelRoot = scene.rootNode.childNode(withName: modelNodeName, recursively: false) else { return }
         let showsEdges = options.shading.showsEdges
         let showsTangent = showsEdges && options.tangentEdges != .removed
@@ -65,25 +81,74 @@ enum CADSceneFactory {
             }
         }
         // Edges are dark on the lit surface; with no surface (wireframe,
-        // drawings) they must be light to show on the dark backdrop.
+        // drawings) they must be light to show on the dark backdrop. Drawings
+        // in a light Mac window are the exception: dark on light.
         let hasSurface = modelRoot.childNode(withName: surfaceNodeName, recursively: false) != nil
-        let lightEdges = wireframe || !hasSurface
-        let edgeColor = SceneColor(white: lightEdges ? 0.88 : 0.12, alpha: lightEdges ? 1 : 0.9)
-        let hiddenColor = SceneColor(white: lightEdges ? 0.88 : 0.12, alpha: lightEdges ? 0.45 : 0.5)
-        setEdgeNode(edgeNodeName, in: modelRoot, visible: showsEdges, opacity: 1, color: edgeColor)
-        setEdgeNode(tangentEdgeNodeName, in: modelRoot, visible: showsTangent, opacity: tangentFade, color: edgeColor)
-        setEdgeNode(hiddenEdgeNodeName, in: modelRoot, visible: showsHidden, opacity: 1, color: hiddenColor)
-        setEdgeNode(hiddenTangentEdgeNodeName, in: modelRoot, visible: showsHidden && showsTangent, opacity: tangentFade, color: hiddenColor)
+        let bareEdges = wireframe || !hasSurface
+        let white: CGFloat = bareEdges && drawingInk != .lightAppearance ? 0.88 : 0.12
+        let edgeColor = SceneColor(white: white, alpha: bareEdges ? 1 : 0.9)
+        let hiddenColor = SceneColor(white: white, alpha: bareEdges ? 0.45 : 0.5)
+        func setEdgeNode(_ name: String, visible: Bool, opacity: CGFloat, color: SceneColor) {
+            guard let node = modelRoot.childNode(withName: name, recursively: false) else { return }
+            node.isHidden = !visible
+            node.opacity = opacity
+            setColor(color, of: node, drawingInk: drawingInk)
+        }
+        setEdgeNode(edgeNodeName, visible: showsEdges, opacity: 1, color: edgeColor)
+        setEdgeNode(tangentEdgeNodeName, visible: showsTangent, opacity: tangentFade, color: edgeColor)
+        setEdgeNode(hiddenEdgeNodeName, visible: showsHidden, opacity: 1, color: hiddenColor)
+        setEdgeNode(hiddenTangentEdgeNodeName, visible: showsHidden && showsTangent, opacity: tangentFade, color: hiddenColor)
+        modelRoot.childNode(withName: textNodeName, recursively: false)?.enumerateHierarchy { node, _ in
+            setColor(edgeColor, of: node, drawingInk: drawingInk)
+        }
     }
 
-    private static func setEdgeNode(_ name: String, in root: SCNNode, visible: Bool, opacity: CGFloat, color: SceneColor) {
-        guard let node = root.childNode(withName: name, recursively: false) else { return }
-        node.isHidden = !visible
-        node.opacity = opacity
-        // Preserve explicit layer colours even for a single-colour drawing.
-        for material in node.geometry?.materials ?? [] where material.name != "DXF layer" {
-            material.diffuse.contents = color
+    /// Colours a node's materials, keeping explicit layer colours.
+    private static func setColor(_ color: SceneColor, of node: SCNNode, drawingInk: CADDrawingInk) {
+        for material in node.geometry?.materials ?? [] {
+            if let layer = material as? DXFLayerMaterial {
+                layer.diffuse.contents = sceneColor(legible(layer.layerColor, for: drawingInk))
+            } else {
+                material.diffuse.contents = color
+            }
         }
+    }
+
+    private static func sceneColor(_ color: SIMD3<Float>) -> SceneColor {
+        SceneColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
+    }
+
+    /// `color` itself when it stands out from the backdrop, otherwise blended
+    /// towards the default ink just far enough that it does (yellow turns
+    /// olive on light, black turns grey on dark).
+    private static func legible(_ color: SIMD3<Float>, for ink: CADDrawingInk) -> SIMD3<Float> {
+        let backdrop: Float // Typical grey level of the glass.
+        let defaultInk: Float
+        switch ink {
+        case .fixed: return color
+        case .lightAppearance: (backdrop, defaultInk) = (0.9, 0.12)
+        case .darkAppearance: (backdrop, defaultInk) = (0.15, 0.88)
+        }
+        func luminance(_ c: SIMD3<Float>) -> Float {
+            0.2126 * pow(c.x, 2.2) + 0.7152 * pow(c.y, 2.2) + 0.0722 * pow(c.z, 2.2)
+        }
+        let backdropLuminance = luminance(SIMD3(repeating: backdrop))
+        let target = SIMD3<Float>(repeating: defaultInk)
+        for step in 0..<10 {
+            let candidate = color + (target - color) * (Float(step) / 10)
+            let level = luminance(candidate)
+            let contrast = (max(level, backdropLuminance) + 0.05) / (min(level, backdropLuminance) + 0.05)
+            if contrast >= 2.5 { return candidate }
+        }
+        return target
+    }
+
+    private static func makeLayerMaterial(_ color: SIMD3<Float>) -> SCNMaterial {
+        let material = DXFLayerMaterial()
+        material.name = "DXF layer"
+        material.layerColor = color
+        material.diffuse.contents = sceneColor(color)
+        return material
     }
 
     #if os(macOS)
@@ -245,16 +310,8 @@ enum CADSceneFactory {
                 primitiveCount: indices.count / 2,
                 bytesPerIndex: MemoryLayout<UInt32>.size
             ))
-            let material = SCNMaterial()
-            // Drawings have no faces behind the lines, so draw them light on the dark background.
-            if let color {
-                material.name = "DXF layer"
-                material.diffuse.contents = SceneColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
-            } else {
-                material.diffuse.contents = asset.isPlanar
-                    ? SceneColor(white: 0.88, alpha: 1)
-                    : SceneColor(white: 0.12, alpha: 0.9)
-            }
+            // `apply` sets the default colour.
+            let material = color.map(makeLayerMaterial) ?? SCNMaterial()
             material.lightingModel = .constant
             // Edge polylines lie exactly on the faces they bound, so without a
             // depth bias they z-fight and render as broken, stippled lines.
@@ -291,14 +348,10 @@ enum CADSceneFactory {
                 let geometry = SCNText(string: line, extrusionDepth: 0)
                 geometry.font = font
                 geometry.flatness = 0.05
-                let material = SCNMaterial()
+                // `apply` sets the default colour.
+                let material = text.color.map(makeLayerMaterial) ?? SCNMaterial()
                 material.lightingModel = .constant
                 material.isDoubleSided = true
-                if let color = text.color {
-                    material.diffuse.contents = SceneColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
-                } else {
-                    material.diffuse.contents = SceneColor(white: 0.88, alpha: 1)
-                }
                 geometry.materials = [material]
                 let node = SCNNode(geometry: geometry)
                 let scale = text.height / max(capHeight, 0.01)

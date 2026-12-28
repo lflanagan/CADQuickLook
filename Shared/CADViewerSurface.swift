@@ -120,8 +120,9 @@ final class CADViewerSurface: NSView {
         let options = CADPreferences.displayOptions
         let scene = CADSceneFactory.makeScene(for: asset, options: options)
         sceneView.scene = scene
-        sceneView.applyDisplayOptions(options)
         sceneView.asset = asset
+        // After the asset: drawings are coloured for the current appearance.
+        sceneView.applyDisplayOptions(options)
         sceneView.pointOfView = scene.rootNode.childNode(withName: "Camera", recursively: true)
         viewCube.isPlanar = asset.isPlanar
         if !asset.isPlanar {

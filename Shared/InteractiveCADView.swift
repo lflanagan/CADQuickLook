@@ -9,6 +9,16 @@ final class InteractiveCADView: CADSceneView {
         CADPreferences.navigationPreset
     }
 
+    override var drawingInk: CADDrawingInk {
+        guard isPlanar else { return .fixed }
+        return effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .darkAppearance : .lightAppearance
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if isPlanar { applyDisplayOptions(displayOptions) }
+    }
+
     override func hoverDidChange(_ target: SmartSelectionTarget?) {
         // Crosshair over a snappable vertex or edge confirms the snap.
         switch target {
