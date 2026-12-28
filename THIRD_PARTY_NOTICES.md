@@ -2,11 +2,11 @@
 
 CADQuickLook uses [Open CASCADE Technology](https://dev.opencascade.org/) 7.9.3, distributed under the GNU Lesser General Public License 2.1 with the Open CASCADE exception.
 
-The release archive dynamically links Open CASCADE libraries. Source and build instructions for the corresponding version are available from the [Open CASCADE repository](https://github.com/Open-Cascade-SAS/OCCT/tree/V7_9_3).
+The macOS release archive dynamically links Open CASCADE libraries. The iOS development target statically links Open CASCADE built by `script/build_ios_occt.sh`. Source and build instructions for the corresponding version are available from the [Open CASCADE repository](https://github.com/Open-Cascade-SAS/OCCT/tree/V7_9_3).
 
 The full Open CASCADE license is included with its source distribution.
 
-The app bundles [Sparkle](https://sparkle-project.org/) 2.9.6 for software updates, distributed under the MIT License. Sparkle additionally includes Ed25519 code by Daniel J. Bernstein et al. (public domain) and the bspatch/bsdiff code by Colin Percival (BSD 2-Clause); see Sparkle's LICENSE file.
+The macOS app bundles [Sparkle](https://sparkle-project.org/) 2.9.6 for software updates, distributed under the MIT License. Sparkle additionally includes Ed25519 code by Daniel J. Bernstein et al. (public domain) and the bspatch/bsdiff code by Colin Percival (BSD 2-Clause); see Sparkle's LICENSE file.
 
 Release archives also include these dynamically linked dependencies:
 

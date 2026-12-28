@@ -86,13 +86,9 @@ struct CADQuickLookApp: App {
             }
             CommandGroup(before: .toolbar) {
                 Section("Standard Views") {
-                    viewButton("Front", .standardView(.front), "1")
-                    viewButton("Back", .standardView(.back), "2")
-                    viewButton("Left", .standardView(.left), "3")
-                    viewButton("Right", .standardView(.right), "4")
-                    viewButton("Top", .standardView(.top), "5")
-                    viewButton("Bottom", .standardView(.bottom), "6")
-                    viewButton("Isometric", .standardView(.isometric), "7")
+                    ForEach(CADStandardView.shortcuts, id: \.view) { shortcut in
+                        viewButton(shortcut.view.title, .standardView(shortcut.view), shortcut.key)
+                    }
                 }
                 Divider()
                 viewButton("Fit to Window", .fit, "0")

@@ -1,4 +1,12 @@
+#if os(iOS)
+import UIKit
+private typealias SceneColor = UIColor
+private typealias SceneFont = UIFont
+#else
 import AppKit
+private typealias SceneColor = NSColor
+private typealias SceneFont = NSFont
+#endif
 import SceneKit
 import simd
 
@@ -13,7 +21,7 @@ enum CADSceneFactory {
 
     static func makeScene(for asset: CADModelAsset, options: CADDisplayOptions = .default) -> SCNScene {
         let scene = SCNScene()
-        scene.background.contents = NSColor.clear
+        scene.background.contents = SceneColor.clear
         let modelRoot = SCNNode()
         modelRoot.name = modelNodeName
         scene.rootNode.addChildNode(modelRoot)
@@ -60,24 +68,25 @@ enum CADSceneFactory {
         // drawings) they must be light to show on the dark backdrop.
         let hasSurface = modelRoot.childNode(withName: surfaceNodeName, recursively: false) != nil
         let lightEdges = wireframe || !hasSurface
-        let edgeColor = NSColor(calibratedWhite: lightEdges ? 0.88 : 0.12, alpha: lightEdges ? 1 : 0.9)
-        let hiddenColor = NSColor(calibratedWhite: lightEdges ? 0.88 : 0.12, alpha: lightEdges ? 0.45 : 0.5)
+        let edgeColor = SceneColor(white: lightEdges ? 0.88 : 0.12, alpha: lightEdges ? 1 : 0.9)
+        let hiddenColor = SceneColor(white: lightEdges ? 0.88 : 0.12, alpha: lightEdges ? 0.45 : 0.5)
         setEdgeNode(edgeNodeName, in: modelRoot, visible: showsEdges, opacity: 1, color: edgeColor)
         setEdgeNode(tangentEdgeNodeName, in: modelRoot, visible: showsTangent, opacity: tangentFade, color: edgeColor)
         setEdgeNode(hiddenEdgeNodeName, in: modelRoot, visible: showsHidden, opacity: 1, color: hiddenColor)
         setEdgeNode(hiddenTangentEdgeNodeName, in: modelRoot, visible: showsHidden && showsTangent, opacity: tangentFade, color: hiddenColor)
     }
 
-    private static func setEdgeNode(_ name: String, in root: SCNNode, visible: Bool, opacity: CGFloat, color: NSColor) {
+    private static func setEdgeNode(_ name: String, in root: SCNNode, visible: Bool, opacity: CGFloat, color: SceneColor) {
         guard let node = root.childNode(withName: name, recursively: false) else { return }
         node.isHidden = !visible
         node.opacity = opacity
-        // Drawings keep their layer colours; only the default (last-listed
-        // default material, or the single material) follows the shading.
-        guard let materials = node.geometry?.materials else { return }
-        if materials.count == 1 { materials[0].diffuse.contents = color }
+        // Preserve explicit layer colours even for a single-colour drawing.
+        for material in node.geometry?.materials ?? [] where material.name != "DXF layer" {
+            material.diffuse.contents = color
+        }
     }
 
+    #if os(macOS)
     static func renderThumbnail(for asset: CADModelAsset, size: CGSize, scale: CGFloat = 2) -> NSImage {
         let scene = makeScene(for: asset)
         let renderer = SCNRenderer(device: nil, options: nil)
@@ -90,6 +99,8 @@ enum CADSceneFactory {
             antialiasingMode: .multisampling4X
         )
     }
+
+    #endif
 
     private static func makeSurfaceNode(_ asset: CADModelAsset) -> SCNNode? {
         guard !asset.vertices.isEmpty, !asset.triangles.isEmpty else { return nil }
@@ -110,12 +121,12 @@ enum CADSceneFactory {
             let material = SCNMaterial()
             if let color = group.color {
                 material.name = "STEP colour"
-                material.diffuse.contents = NSColor(calibratedRed: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
+                material.diffuse.contents = SceneColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
                 material.metalness.contents = 0.2
                 material.roughness.contents = 0.5
             } else {
                 material.name = "Machined aluminum"
-                material.diffuse.contents = NSColor(calibratedRed: 0.52, green: 0.66, blue: 0.76, alpha: 1)
+                material.diffuse.contents = SceneColor(red: 0.52, green: 0.66, blue: 0.76, alpha: 1)
                 material.metalness.contents = 0.35
                 material.roughness.contents = 0.42
             }
@@ -158,8 +169,8 @@ enum CADSceneFactory {
         let element = makeTriangleElement(asset.triangles[first..<(first + count)])
         let geometry = SCNGeometry(sources: asset.surfaceGeometrySources, elements: [element])
         let material = SCNMaterial()
-        material.diffuse.contents = NSColor.systemOrange
-        material.emission.contents = NSColor.systemOrange.withAlphaComponent(0.35)
+        material.diffuse.contents = SceneColor.systemOrange
+        material.emission.contents = SceneColor.systemOrange.withAlphaComponent(0.35)
         material.metalness.contents = 0.15
         material.roughness.contents = 0.28
         material.isDoubleSided = true
@@ -189,7 +200,7 @@ enum CADSceneFactory {
         float4x4 projection = scn_frame.projectionTransform;
         float bias = (projection[3][3] > 0.5)
             ? \(orthographicAmount) / projection[1][1]
-            : \(amount) * abs(viewPosition.z);
+            : \(orthographicAmount) * abs(viewPosition.z) / projection[1][1];
         viewPosition.z += bias;
         _geometry.position = scn_node.inverseModelViewTransform * viewPosition;
         """
@@ -237,11 +248,12 @@ enum CADSceneFactory {
             let material = SCNMaterial()
             // Drawings have no faces behind the lines, so draw them light on the dark background.
             if let color {
-                material.diffuse.contents = NSColor(calibratedRed: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
+                material.name = "DXF layer"
+                material.diffuse.contents = SceneColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
             } else {
                 material.diffuse.contents = asset.isPlanar
-                    ? NSColor(calibratedWhite: 0.88, alpha: 1)
-                    : NSColor(calibratedWhite: 0.12, alpha: 0.9)
+                    ? SceneColor(white: 0.88, alpha: 1)
+                    : SceneColor(white: 0.12, alpha: 0.9)
             }
             material.lightingModel = .constant
             // Edge polylines lie exactly on the faces they bound, so without a
@@ -265,7 +277,7 @@ enum CADSceneFactory {
         guard asset.isPlanar, !asset.drawingTexts.isEmpty else { return nil }
         let root = SCNNode()
         root.name = textNodeName
-        let font = NSFont(name: "Helvetica", size: 1) ?? .systemFont(ofSize: 1)
+        let font = SceneFont(name: "Helvetica", size: 1) ?? .systemFont(ofSize: 1)
         // Helvetica's cap height, in em; DXF text height is the cap height.
         let capHeight = Double(font.capHeight)
         for text in asset.drawingTexts {
@@ -283,9 +295,9 @@ enum CADSceneFactory {
                 material.lightingModel = .constant
                 material.isDoubleSided = true
                 if let color = text.color {
-                    material.diffuse.contents = NSColor(calibratedRed: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
+                    material.diffuse.contents = SceneColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
                 } else {
-                    material.diffuse.contents = NSColor(calibratedWhite: 0.88, alpha: 1)
+                    material.diffuse.contents = SceneColor(white: 0.88, alpha: 1)
                 }
                 geometry.materials = [material]
                 let node = SCNNode(geometry: geometry)
@@ -324,7 +336,7 @@ enum CADSceneFactory {
         // Hidden edges only ever show through the (opaque) surface, so a
         // half-strength version of the edge colour reads as the classic
         // grey hidden line.
-        material.diffuse.contents = NSColor(calibratedWhite: 0.12, alpha: 0.5)
+        material.diffuse.contents = SceneColor(white: 0.12, alpha: 0.5)
         material.lightingModel = .constant
         material.readsFromDepthBuffer = false
         material.writesToDepthBuffer = false
@@ -356,7 +368,7 @@ enum CADSceneFactory {
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
         ambient.light?.intensity = 350
-        ambient.light?.color = NSColor(calibratedWhite: 0.8, alpha: 1)
+        ambient.light?.color = SceneColor(white: 0.8, alpha: 1)
         scene.rootNode.addChildNode(ambient)
     }
 
@@ -377,7 +389,7 @@ enum CADSceneFactory {
         let xExtent = max(abs(minimum.x - pivot.x), abs(maximum.x - pivot.x))
         let yExtent = max(abs(minimum.y - pivot.y), abs(maximum.y - pivot.y))
         let zExtent = max(abs(minimum.z - pivot.z), abs(maximum.z - pivot.z))
-        return max(sqrt(xExtent * xExtent + yExtent * yExtent + zExtent * zExtent), 1)
+        return max(CGFloat(sqrt(xExtent * xExtent + yExtent * yExtent + zExtent * zExtent)), 1)
     }
 
     /// Axis-aligned box the camera frames, in scene units.

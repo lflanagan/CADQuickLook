@@ -146,7 +146,7 @@ final class CADViewerSurface: NSView {
         viewCube.onSnapCorner = sceneView.snap(toCameraOffset:)
         sceneView.onCopy = { [weak self] in self?.lastResult?.clipboardText }
         sceneView.onDidCopy = { [weak self] in self?.flashCopied() }
-        viewCube.onProjectionChange = sceneView.setCameraProjection
+        viewCube.onProjectionChange = { [weak sceneView] in sceneView?.setCameraProjection($0) }
         sceneView.onCameraOrientationChanged = { [weak viewCube] orientation in
             viewCube?.cameraOrientation = orientation
         }
