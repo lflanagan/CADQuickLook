@@ -24,8 +24,8 @@ import simd
 struct CADOverlayModel: Sendable {
     var edgePolyline: [SIMD3<Float>] = []
     var vertex: SIMD3<Float>?
-    var pendingEdgePolyline: [SIMD3<Float>] = []
-    var pendingVertex: SIMD3<Float>?
+    var selectedEdges: [[SIMD3<Float>]] = []
+    var selectedVertices: [SIMD3<Float>] = []
     var measurement: [SIMD3<Float>] = []
     var axisProbeLength: Float = 1
     var viewportSize: CGSize = .zero
@@ -58,10 +58,10 @@ struct CADOverlayFrame: Sendable {
 
     var size: CGSize
     var edge: [CGPoint] = []
-    var pendingEdge: [CGPoint] = []
+    var selectedEdges: [[CGPoint]] = []
     var measurement: [CGPoint] = []
     var vertex: CGPoint?
-    var pendingVertex: CGPoint?
+    var selectedVertices: [CGPoint] = []
     /// nil hides the whole triad (origin behind the camera).
     var origin: CGPoint?
     /// One entry per `CADOverlayFrame.axisDirections`; nil hides that axis.
@@ -75,10 +75,10 @@ struct CADOverlayFrame: Sendable {
     init(model: CADOverlayModel, projector: CADScreenProjector, cameraOrientation: simd_quatf) {
         size = projector.size
         edge = model.edgePolyline.compactMap { projector.project($0)?.point }
-        pendingEdge = model.pendingEdgePolyline.compactMap { projector.project($0)?.point }
+        selectedEdges = model.selectedEdges.map { edge in edge.compactMap { projector.project($0)?.point } }
         measurement = model.measurement.compactMap { projector.project($0)?.point }
         vertex = model.vertex.flatMap { projector.project($0)?.point }
-        pendingVertex = model.pendingVertex.flatMap { projector.project($0)?.point }
+        selectedVertices = model.selectedVertices.compactMap { projector.project($0)?.point }
 
         // The model origin and X/Y/Z axes as a screen-space triad: a fixed
         // on-screen length, foreshortened by how much each axis points at
@@ -158,11 +158,10 @@ final class CADOverlayRenderer: NSObject, SCNSceneRendererDelegate, @unchecked S
 /// only `apply(_:)`, called from the render pass, touches the nodes.
 final class CADOverlayScene: SKScene {
     private let edgeNode = SKShapeNode()
-    private let pendingEdgeNode = SKShapeNode()
+    private let selectedEdgeNodes = [SKShapeNode(), SKShapeNode()]
     private let measurementLine = SKShapeNode()
-    private let measurementDots = [SKShapeNode(circleOfRadius: 4), SKShapeNode(circleOfRadius: 4)]
+    private let selectedVertexDots = [SKShapeNode(circleOfRadius: 4), SKShapeNode(circleOfRadius: 4)]
     private let vertexDot = SKShapeNode(circleOfRadius: 4)
-    private let pendingVertexDot = SKShapeNode(circleOfRadius: 4)
     private let originDot = SKShapeNode(circleOfRadius: 3)
     private var axisLines: [SKShapeNode] = []
     private var axisLabels: [SKLabelNode] = []
@@ -215,7 +214,7 @@ final class CADOverlayScene: SKScene {
         originDot.isHidden = true
         addChild(originDot)
 
-        for node in [edgeNode, pendingEdgeNode, measurementLine] {
+        for node in [edgeNode, measurementLine] + selectedEdgeNodes {
             node.strokeColor = .systemOrange
             node.lineCap = .round
             node.lineJoin = .round
@@ -224,9 +223,9 @@ final class CADOverlayScene: SKScene {
             addChild(node)
         }
         edgeNode.lineWidth = 4
-        pendingEdgeNode.lineWidth = 4
+        for node in selectedEdgeNodes { node.lineWidth = 4 }
         measurementLine.lineWidth = 2.5
-        for dot in measurementDots + [vertexDot, pendingVertexDot] {
+        for dot in selectedVertexDots + [vertexDot] {
             dot.fillColor = .systemOrange
             dot.strokeColor = .clear
             dot.isHidden = true
@@ -242,11 +241,12 @@ final class CADOverlayScene: SKScene {
     func apply(_ frame: CADOverlayFrame) {
         if size != frame.size { size = frame.size }
         setPath(edgeNode, frame.edge)
-        setPath(pendingEdgeNode, frame.pendingEdge)
-        place(pendingVertexDot, at: frame.pendingVertex)
+        for (index, node) in selectedEdgeNodes.enumerated() {
+            setPath(node, index < frame.selectedEdges.count ? frame.selectedEdges[index] : [])
+        }
         setPath(measurementLine, frame.measurement)
-        for (index, dot) in measurementDots.enumerated() {
-            place(dot, at: index < frame.measurement.count ? frame.measurement[index] : nil)
+        for (index, dot) in selectedVertexDots.enumerated() {
+            place(dot, at: index < frame.selectedVertices.count ? frame.selectedVertices[index] : nil)
         }
         place(vertexDot, at: frame.vertex)
 

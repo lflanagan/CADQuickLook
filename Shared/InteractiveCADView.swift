@@ -10,13 +10,12 @@ final class InteractiveCADView: CADSceneView {
     }
 
     override var drawingInk: CADDrawingInk {
-        guard isPlanar else { return .fixed }
-        return effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .darkAppearance : .lightAppearance
+        effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .darkAppearance : .lightAppearance
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        if isPlanar { applyDisplayOptions(displayOptions) }
+        applyDisplayOptions(displayOptions)
     }
 
     override func hoverDidChange(_ target: SmartSelectionTarget?) {
@@ -57,8 +56,14 @@ final class InteractiveCADView: CADSceneView {
         return super.performKeyEquivalent(with: event)
     }
 
+    private var lastLayoutSize = CGSize.zero
+
     override func layout() {
         super.layout()
+        // Only a resize needs a new frame, so a layout pass can never keep
+        // itself going through the frame it requests.
+        guard bounds.size != lastLayoutSize else { return }
+        lastLayoutSize = bounds.size
         // The render thread resizes the overlay scene from this snapshot;
         // the main thread never touches the SpriteKit nodes.
         refreshVectorOverlay()
@@ -96,6 +101,8 @@ final class InteractiveCADView: CADSceneView {
             setHover(target)
             onSelect?(target)
         } else {
+            // First, so deselecting does not highlight the old hover again.
+            setHover(nil)
             onDeselect?()
         }
     }

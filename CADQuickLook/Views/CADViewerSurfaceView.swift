@@ -28,8 +28,9 @@ struct CADViewerSurfaceView: NSViewRepresentable {
     }
 }
 
-/// The app window's Liquid Glass background. Mounted once behind every state
-/// of `ContentView` so empty, loading and viewer screens share one backdrop.
+/// The app window's background: Liquid Glass or the dot grid. Mounted once
+/// behind every state of `ContentView` so empty, loading and viewer screens
+/// share one backdrop, which follows the setting by itself.
 struct CADGlassBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> CADGlassBackdrop {
         CADGlassBackdrop(host: .appWindow)

@@ -1,4 +1,20 @@
-import Foundation
+import SwiftUI
+
+/// Light or dark look of the app and its previews; system follows the OS.
+enum CADAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    /// For `preferredColorScheme`; nil follows the system.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
 
 enum CADStandardView: String, CaseIterable, Identifiable {
     case isometric, top, bottom, front, back, left, right
@@ -254,6 +270,11 @@ enum CADPreferences {
     static let measurementPrecisionKey = "measurementPrecision"
     static let showsMeasurementDetailsKey = "showsMeasurementDetails"
     static let opensFilesInNewWindowKey = "opensFilesInNewWindow"
+    /// This key and the next two must match the observed `UserDefaults`
+    /// properties at the end of this file.
+    static let appearanceKey = "cadAppearance"
+    static let liquidGlassBackgroundKey = "liquidGlassBackground"
+    static let showsGridDotsKey = "showsGridDots"
     static let modelCacheEnabledKey = "modelCacheEnabled"
     static let modelCacheLimitKey = "modelCacheLimitGigabytes"
     /// Model cache size limits offered in Settings, in gigabytes.
@@ -361,6 +382,54 @@ enum CADPreferences {
         defaults.set(opens, forKey: opensFilesInNewWindowKey)
     }
 
+    /// Mac only (iOS uses `@AppStorage(appearanceKey)`).
+    static var appearance: CADAppearance {
+        rawValue(forKey: appearanceKey).flatMap(CADAppearance.init(rawValue:)) ?? .system
+    }
+
+    static func setAppearance(_ appearance: CADAppearance) {
+        defaults.set(appearance.rawValue, forKey: appearanceKey)
+    }
+
+    /// Mac only (iOS uses `@AppStorage`, off by default): windows and Quick
+    /// Look use Liquid Glass; off shows the opaque canvas. The launch argument
+    /// `-liquidGlassBackground NO` (or `YES`) overrides the saved value for
+    /// that run.
+    static var liquidGlassBackground: Bool {
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        if let argument = arguments[liquidGlassBackgroundKey] as? NSString {
+            return argument.boolValue
+        }
+        return defaults.object(forKey: liquidGlassBackgroundKey) as? Bool ?? true
+    }
+
+    static func setLiquidGlassBackground(_ enabled: Bool) {
+        defaults.set(enabled, forKey: liquidGlassBackgroundKey)
+    }
+
+    /// Mac only (iOS uses `@AppStorage(showsGridDotsKey)`): the opaque canvas
+    /// has a dot grid. Kept, but has no effect, while Liquid Glass shows.
+    static var showsGridDots: Bool {
+        defaults.object(forKey: showsGridDotsKey) as? Bool ?? true
+    }
+
+    static func setShowsGridDots(_ shows: Bool) {
+        defaults.set(shows, forKey: showsGridDotsKey)
+    }
+
+    /// Calls `onChange`, on any thread, when this or another process sharing
+    /// the App Group changes the appearance, the Liquid Glass background or
+    /// the dot grid, until the result is released.
+    static func observeAppearance(
+        _ onChange: @escaping @Sendable () -> Void
+    ) -> [NSKeyValueObservation] {
+        [
+            defaults.observe(\.cadAppearance) { _, _ in onChange() },
+            defaults.observe(\.liquidGlassBackground) { _, _ in onChange() },
+            defaults.observe(\.showsGridDots) { _, _ in onChange() }
+        ]
+    }
+
     /// Whether slow-to-load models are kept in the on-disk model cache.
     /// Read by the app and the Quick Look extensions (App Group defaults).
     static var modelCacheEnabled: Bool {
@@ -393,5 +462,21 @@ enum CADPreferences {
     /// Group value first; falls back to the pre-App-Group per-process value.
     private static func rawValue(forKey key: String) -> String? {
         defaults.string(forKey: key) ?? UserDefaults.standard.string(forKey: key)
+    }
+}
+
+private extension UserDefaults {
+    // Only for key-value observing, which needs properties named like the
+    // keys. Read the settings through `CADPreferences`.
+    @objc dynamic var cadAppearance: String? {
+        string(forKey: CADPreferences.appearanceKey)
+    }
+
+    @objc dynamic var liquidGlassBackground: Bool {
+        object(forKey: CADPreferences.liquidGlassBackgroundKey) as? Bool ?? true
+    }
+
+    @objc dynamic var showsGridDots: Bool {
+        object(forKey: CADPreferences.showsGridDotsKey) as? Bool ?? true
     }
 }

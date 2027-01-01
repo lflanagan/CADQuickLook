@@ -8,6 +8,9 @@ struct ModelView: UIViewRepresentable {
     let snap: CADStandardView?
     let fitRequest: Int
     let selectionMode: CADSelectionMode
+    /// Safe area measured by SwiftUI outside `ignoresSafeArea`, which can
+    /// leave the UIKit view's own insets at zero.
+    let controlInsets: EdgeInsets
     let measured: (SmartMeasurementResult?) -> Void
 
     func makeUIView(context: Context) -> TouchViewer {
@@ -18,6 +21,12 @@ struct ModelView: UIViewRepresentable {
 
     func updateUIView(_ view: TouchViewer, context: Context) {
         view.selectionMode = selectionMode
+        let rightToLeft = context.environment.layoutDirection == .rightToLeft
+        view.cubeOnLeft = rightToLeft
+        view.controlInsets = UIEdgeInsets(top: controlInsets.top,
+                                          left: rightToLeft ? controlInsets.trailing : controlInsets.leading,
+                                          bottom: controlInsets.bottom,
+                                          right: rightToLeft ? controlInsets.leading : controlInsets.trailing)
         view.configure(options: options, perspective: perspective, snap: snap, request: fitRequest)
     }
 }
@@ -27,12 +36,25 @@ struct ModelView: UIViewRepresentable {
 final class TouchViewer: CADSceneView, UIGestureRecognizerDelegate {
     let measurements: SmartMeasurementSession
     var measured: ((SmartMeasurementResult?) -> Void)?
+    /// Keeps the cube clear of the bars. The model and Fit use the full bounds.
+    var controlInsets = UIEdgeInsets.zero {
+        didSet { if controlInsets != oldValue { setNeedsLayout() } }
+    }
+    /// The SwiftUI menu over the cube is top trailing: left in right-to-left layouts.
+    var cubeOnLeft = false {
+        didSet { if cubeOnLeft != oldValue { setNeedsLayout() } }
+    }
     private let cube = CADOrientationCubeSceneView(frame: .zero)
     private var lastSize = CGSize.zero
     private var lastRequest: Int?
     private var hasNavigated = false
     private var pinchAnchor: SIMD3<Float>?
     private var loupe: UITextLoupeSession?
+
+    /// Bare lines and drawing ink follow the light/dark backdrop.
+    override var drawingInk: CADDrawingInk {
+        traitCollection.userInterfaceStyle == .dark ? .darkAppearance : .lightAppearance
+    }
 
     init(asset: CADModelAsset) {
         measurements = SmartMeasurementSession(asset: asset)
@@ -52,7 +74,6 @@ final class TouchViewer: CADSceneView, UIGestureRecognizerDelegate {
             self?.updateMeasurementOverlay(result)
             self?.measured?(result)
         }
-        measurements.onPendingChanged = { [weak self] in self?.updatePendingSelection($0) }
         onHover = measurements.hover
         let drag = UIPanGestureRecognizer(target: self, action: #selector(dragged))
         drag.maximumNumberOfTouches = 2
@@ -69,6 +90,9 @@ final class TouchViewer: CADSceneView, UIGestureRecognizerDelegate {
                                                name: .cadMeasurementOptionsDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refreshMeasurement),
                                                name: .cadLengthUnitDidChange, object: nil)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: TouchViewer, _: UITraitCollection) in
+            view.applyDisplayOptions(view.displayOptions)
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -97,8 +121,17 @@ final class TouchViewer: CADSceneView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        let side = Self.cubeSide(in: bounds.size)
-        cube.frame = CGRect(x: bounds.width - side, y: 0, width: side, height: side)
+        // Same rectangle and size rule as the SwiftUI menu over the cube.
+        let safe = bounds.inset(by: controlInsets)
+        // Mid-resize, old insets can exceed the new bounds and leave a null or
+        // negative rectangle. Read `size` directly: CGRect.width is never negative.
+        if safe.size.width > 0, safe.size.height > 0 {
+            let side = Self.cubeSide(in: safe.size)
+            cube.frame = CGRect(x: cubeOnLeft ? safe.minX : safe.maxX - side, y: safe.minY,
+                                width: side, height: side)
+        } else {
+            cube.frame = .zero
+        }
         if bounds.size != lastSize {
             lastSize = bounds.size
             if !hasNavigated { fitView() }

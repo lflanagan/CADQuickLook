@@ -378,7 +378,8 @@ struct DXFDrawing {
             }
             if let current { vertices.append((current, 0)) }
             let closed = (Self.clampedInt(entity.value(70), 0...Int(Int32.max)) & 1) != 0
-            appendPolyline(vertices, closed: closed, limit: pointLimit, emit: emit)
+            Self.appendPolyline(vertices, closed: closed, limit: pointLimit,
+                                edgeLimit: Self.maximumEdges - edges.count, emit: emit)
 
         case "POLYLINE":
             let vertices: [(SIMD2<Double>, Double)] = entity.vertices.compactMap { vertex in
@@ -391,7 +392,8 @@ struct DXFDrawing {
                 return (SIMD2<Double>(x, y), bulge)
             }
             let closed = (Self.clampedInt(entity.value(70), 0...Int(Int32.max)) & 1) != 0
-            appendPolyline(vertices, closed: closed, limit: pointLimit, emit: emit)
+            Self.appendPolyline(vertices, closed: closed, limit: pointLimit,
+                                edgeLimit: Self.maximumEdges - edges.count, emit: emit)
 
         case "ELLIPSE":
             let center = SIMD2<Double>(entity.value(10), entity.value(20))
@@ -753,10 +755,12 @@ struct DXFDrawing {
         }
     }
 
-    private func appendPolyline(
+    /// Keep the sides of an outline individually selectable, including its closing side.
+    private static func appendPolyline(
         _ vertices: [(SIMD2<Double>, Double)],
         closed: Bool,
         limit: Int,
+        edgeLimit: Int,
         emit: ([SIMD2<Double>], Bool, Double, Double?) -> Void
     ) {
         guard vertices.count > 1 else { return }
@@ -769,17 +773,16 @@ struct DXFDrawing {
                  true, radius * 2, 2 * .pi * radius)
             return
         }
-        var points: [SIMD2<Double>] = [vertices[0].0]
-        var length = 0.0
+        var remaining = limit
         let count = closed ? vertices.count : vertices.count - 1
-        for i in 0..<count {
-            // Past the point budget: stop sampling; emit keeps what fits.
-            guard points.count <= limit else { break }
+        for i in 0..<min(count, edgeLimit) {
+            guard remaining >= 2 else { break }
             let (a, bulge) = vertices[i]
             let b = vertices[(i + 1) % vertices.count].0
             if abs(bulge) < 1e-12 {
-                points.append(b)
-                length += simd_length(b - a)
+                guard a != b else { continue }
+                emit([a, b], false, 0, simd_length(b - a))
+                remaining -= 2
             } else {
                 let theta = 4 * atan(bulge)
                 let chord = simd_length(b - a)
@@ -791,11 +794,10 @@ struct DXFDrawing {
                 let center = midpoint + normal * (radius - sagitta) * (bulge > 0 ? 1 : -1)
                 let start = atan2(a.y - center.y, a.x - center.x)
                 let arc = Self.arcPoints(center: center, radius: radius, start: start, sweep: theta)
-                points.append(contentsOf: arc.dropFirst())
-                length += radius * abs(theta)
+                emit(arc, true, radius * 2, radius * abs(theta))
+                remaining -= arc.count
             }
         }
-        emit(points, false, 0, length)
     }
 
     private static func arcPoints(center: SIMD2<Double>, radius: Double, start: Double, sweep: Double) -> [SIMD2<Double>] {

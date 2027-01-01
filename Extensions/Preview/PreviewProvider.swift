@@ -14,7 +14,7 @@ final class PreviewProvider: NSViewController, @MainActor QLPreviewingController
 
     override func loadView() {
         backdrop.frame = NSRect(x: 0, y: 0, width: 960, height: 720)
-        backdrop.contentView = viewer
+        backdrop.embed(viewer)
         viewer.showsBuildStamp = true
         viewer.showsFileName = false
         view = backdrop

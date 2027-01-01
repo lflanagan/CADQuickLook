@@ -6,6 +6,10 @@ struct SettingsView: View {
     @State private var cameraProjectionRawValue = CADPreferences.cameraProjection.rawValue
     @State private var lengthUnitRawValue = CADPreferences.lengthUnit.rawValue
     @State private var opensInNewWindow = CADPreferences.opensFilesInNewWindow
+    @State private var appearance = CADPreferences.appearance
+    @State private var liquidGlassBackground = CADPreferences.liquidGlassBackground
+    @State private var showsGridDots = CADPreferences.showsGridDots
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var modelCacheEnabled = CADPreferences.modelCacheEnabled
     @State private var modelCacheLimit = CADPreferences.modelCacheLimitGigabytes
     /// Allocated bytes, or nil while being measured.
@@ -17,6 +21,20 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(CADAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Liquid Glass background", isOn: $liquidGlassBackground)
+                Toggle("Dot Grid", isOn: $showsGridDots)
+                    .disabled(liquidGlassBackground && !reduceTransparency)
+                Text("The dot grid can show when glass is off or Reduce Transparency is on. Quick Look previews match.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             Section("Navigation") {
                 Picker("View controls", selection: $navigationPresetRawValue) {
                     ForEach(CADNavigationPreset.allCases) { preset in
@@ -112,6 +130,15 @@ struct SettingsView: View {
         }
         .onChange(of: opensInNewWindow) { _, opens in
             CADPreferences.setOpensFilesInNewWindow(opens)
+        }
+        .onChange(of: appearance) { _, appearance in
+            CADPreferences.setAppearance(appearance)
+        }
+        .onChange(of: liquidGlassBackground) { _, enabled in
+            CADPreferences.setLiquidGlassBackground(enabled)
+        }
+        .onChange(of: showsGridDots) { _, shows in
+            CADPreferences.setShowsGridDots(shows)
         }
         .onChange(of: lengthUnitRawValue) { _, rawValue in
             guard let unit = CADLengthUnit(rawValue: rawValue) else { return }
