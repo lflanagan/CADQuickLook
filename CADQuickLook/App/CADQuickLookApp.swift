@@ -3,6 +3,16 @@ import SwiftUI
 
 @MainActor
 final class CADApplicationDelegate: NSObject, NSApplicationDelegate {
+    private var appearanceObservations: [NSKeyValueObservation] = []
+
+    /// Before any window exists, so none flashes the wrong appearance.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = CADPreferences.appearance.nsAppearance
+        appearanceObservations = CADPreferences.observeAppearance {
+            Task { @MainActor in NSApp.appearance = CADPreferences.appearance.nsAppearance }
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Old app versions' cache directories, expired and over-limit entries.
         CADModelCache.performLaunchMaintenance()

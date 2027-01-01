@@ -42,6 +42,8 @@ struct SmartMeasurementResult {
     let label: String
     let value: SmartMeasurementValue
     let points: [SCNVector3]
+    /// Clicked features stay highlighted until the next selection. Hover has none.
+    var selection: [SmartSelectionTarget] = []
     /// Optional second row (arc length, cylinder height), shown only when
     /// the "Show details" measure setting is on.
     var detailLabel: String? = nil
@@ -56,16 +58,8 @@ struct SmartMeasurementResult {
 @MainActor
 final class SmartMeasurementSession {
     var onResult: ((SmartMeasurementResult?) -> Void)?
-    /// The first-clicked entity while waiting for a second one (nil when none),
-    /// so the view can keep it marked on screen.
-    var onPendingChanged: ((SmartSelectionTarget?) -> Void)?
-
     private let asset: CADModelAsset
     private var selectedResult: SmartMeasurementResult?
-    /// Entities behind `selectedResult`, so a settings change can recompute it.
-    private var selectedTargets: [SmartSelectionTarget] = []
-    /// First entity of a two-entity measurement.
-    private var pending: SmartSelectionTarget?
 
     init(asset: CADModelAsset) {
         self.asset = asset
@@ -87,36 +81,33 @@ final class SmartMeasurementSession {
     }
 
     func select(_ target: SmartSelectionTarget) {
-        if let first = pending, first != target, let pair = pairMeasurement(first, target) {
+        if let selection = selectedResult?.selection, selection.count == 1,
+           let first = selection.first, first != target, let pair = pairMeasurement(first, target) {
             selectedResult = pair
-            selectedTargets = [first, target]
-            pending = nil
+            selectedResult?.selection = [first, target]
         } else {
             selectedResult = measurement(for: target)
-            selectedTargets = [target]
-            pending = target
+            selectedResult?.selection = [target]
         }
-        onPendingChanged?(pending)
         onResult?(selectedResult)
     }
 
     /// Click on empty space or Escape: drop the selection.
     func deselect() {
-        pending = nil
         selectedResult = nil
-        selectedTargets = []
-        onPendingChanged?(nil)
         onResult?(nil)
     }
 
     /// Recomputes the current selection after a settings change (units,
     /// diameter vs radius, distance vs angle).
     func refresh() {
+        let selectedTargets = selectedResult?.selection ?? []
         switch selectedTargets.count {
         case 1: selectedResult = measurement(for: selectedTargets[0])
         case 2: selectedResult = pairMeasurement(selectedTargets[0], selectedTargets[1]) ?? selectedResult
         default: break
         }
+        selectedResult?.selection = selectedTargets
         onResult?(selectedResult)
     }
 

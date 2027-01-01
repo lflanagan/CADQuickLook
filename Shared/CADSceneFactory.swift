@@ -10,12 +10,13 @@ private typealias SceneFont = NSFont
 import SceneKit
 import simd
 
-/// What a DXF drawing's strokes and text are coloured to show up on.
+/// What bare lines (wireframe edges, DXF strokes and text) are coloured to
+/// show up on. Shaded surfaces and the edges drawn on them are unaffected.
 enum CADDrawingInk {
-    /// A backdrop that is always dark (iOS, thumbnails): light default ink,
-    /// layer colours exactly as in the file.
+    /// A backdrop that is always dark (thumbnails): light default ink, layer
+    /// colours exactly as in the file.
     case fixed
-    /// The Mac viewer's backdrop, which follows the system appearance.
+    /// The interactive viewers' backdrop, which follows the system appearance.
     case lightAppearance, darkAppearance
 }
 
@@ -61,7 +62,7 @@ enum CADSceneFactory {
 
     /// Applies display options to a scene built by `makeScene`. Only material
     /// properties and node visibility change; geometry is never rebuilt.
-    /// `drawingInk` must stay `.fixed` for anything but a DXF drawing.
+    /// `drawingInk` only recolours bare lines: wireframe edges and drawings.
     static func apply(_ options: CADDisplayOptions, to scene: SCNScene, drawingInk: CADDrawingInk = .fixed) {
         guard let modelRoot = scene.rootNode.childNode(withName: modelNodeName, recursively: false) else { return }
         let showsEdges = options.shading.showsEdges
@@ -81,8 +82,8 @@ enum CADSceneFactory {
             }
         }
         // Edges are dark on the lit surface; with no surface (wireframe,
-        // drawings) they must be light to show on the dark backdrop. Drawings
-        // in a light Mac window are the exception: dark on light.
+        // drawings) they contrast with the backdrop instead: light on a dark
+        // one, dark on a light one.
         let hasSurface = modelRoot.childNode(withName: surfaceNodeName, recursively: false) != nil
         let bareEdges = wireframe || !hasSurface
         let white: CGFloat = bareEdges && drawingInk != .lightAppearance ? 0.88 : 0.12
@@ -122,7 +123,7 @@ enum CADSceneFactory {
     /// towards the default ink just far enough that it does (yellow turns
     /// olive on light, black turns grey on dark).
     private static func legible(_ color: SIMD3<Float>, for ink: CADDrawingInk) -> SIMD3<Float> {
-        let backdrop: Float // Typical grey level of the glass.
+        let backdrop: Float // Typical grey level of the glass or grid canvas.
         let defaultInk: Float
         switch ink {
         case .fixed: return color

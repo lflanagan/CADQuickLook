@@ -149,10 +149,12 @@ targets:
           - CADQuickLook-Bridging-Header.h
       - path: Shared
         includes:
+          - CADBuildInfo.swift
           - CADImportGate.swift
           - CADPicker.swift
           - CADSceneView.swift
           - CADOverlay.swift
+          - CADGridBackground.swift
           - ViewCube.swift
           - CADModelAsset.swift
           - CADModelCache.swift

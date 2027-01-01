@@ -40,11 +40,10 @@ class CADSceneView: SCNView {
     private var faceHighlightNode: SCNNode?
     private var highlightedEdgePoints: [SCNVector3] = []
     private var highlightedVertex: SCNVector3?
-    /// The first-clicked entity of a two-entity measurement stays marked
-    /// until the second click or a click on empty space.
-    private var pendingFaceNode: SCNNode?
-    private var pendingEdgePoints: [SCNVector3] = []
-    private var pendingVertex: SCNVector3?
+    private var selection: [SmartSelectionTarget] = []
+    private var selectedFaces: [SCNNode] = []
+    private var selectedEdges: [[SIMD3<Float>]] = []
+    private var selectedVertices: [SIMD3<Float>] = []
     private var measurementPoints: [SCNVector3] = []
     /// Pivot for the drag in progress, chosen when the drag starts from the
     /// "Orbit about" setting: the part origin, the model's centre, or the
@@ -87,6 +86,10 @@ class CADSceneView: SCNView {
     /// A plain NSView on top of the SCNView is presented by a separate
     /// pipeline and visibly drifts from the model while zooming or orbiting.
     private let overlayRenderer = CADOverlayRenderer()
+    #if os(macOS)
+    /// Empty node, never drawn or picked; see `requestOverlayFrame()`.
+    private let frameRequestNode = SCNNode()
+    #endif
 
     convenience init() {
         self.init(frame: .zero, options: nil)
@@ -110,7 +113,7 @@ class CADSceneView: SCNView {
         }
     }
 
-    /// Clears all per-model state: hover and pending highlights (whose nodes
+    /// Clears all per-model state: hover and selection highlights (whose nodes
     /// hold the old model's vertex data), measurement points, the zoom
     /// anchor, and the overlay snapshot the render thread draws from.
     private func discardModelState() {
@@ -123,10 +126,7 @@ class CADSceneView: SCNView {
         faceHighlightNode = nil
         highlightedEdgePoints = []
         highlightedVertex = nil
-        pendingFaceNode?.removeFromParentNode()
-        pendingFaceNode = nil
-        pendingEdgePoints = []
-        pendingVertex = nil
+        clearSelection()
         measurementPoints = []
         dragPivot = .zero
         refreshVectorOverlay()
@@ -153,27 +153,36 @@ class CADSceneView: SCNView {
         }
     }
 
-    func updateMeasurementOverlay(_ result: SmartMeasurementResult?) {
-        measurementPoints = result?.points ?? []
-        refreshVectorOverlay()
+    private func clearSelection() {
+        selectedFaces.forEach { $0.removeFromParentNode() }
+        selectedFaces = []
+        selectedEdges = []
+        selectedVertices = []
+        selection = []
     }
 
-    /// Marks (or unmarks) the first-clicked entity.
-    func updatePendingSelection(_ target: SmartSelectionTarget?) {
-        pendingFaceNode?.removeFromParentNode()
-        pendingFaceNode = nil
-        pendingEdgePoints = []
-        pendingVertex = nil
-        switch target {
-        case .face(let index, _):
-            pendingFaceNode = addFaceHighlightNode(index: index, name: "CADPendingFaceHighlight")
-        case .edge(let index, _):
-            pendingEdgePoints = asset?.edgePoints(index: index) ?? []
-        case .vertex(_, let position):
-            pendingVertex = position
-        case nil:
-            break
+    func updateMeasurementOverlay(_ result: SmartMeasurementResult?) {
+        let targets = result?.selection ?? []
+        if targets != selection {
+            clearSelection()
+            selection = targets
+            for target in targets {
+                switch target {
+                case .face(let index, _):
+                    if let node = addFaceHighlightNode(index: index, name: "CADSelectedFaceHighlight") {
+                        selectedFaces.append(node)
+                    }
+                case .edge(let index, _):
+                    if let asset { selectedEdges.append(asset.edgePoints(index: index).map(\.simdVector)) }
+                case .vertex(_, let position):
+                    selectedVertices.append(position.simdVector)
+                }
+            }
+            // Avoid drawing a face twice when the pointer is still over it.
+            applyHighlight(currentHover)
         }
+        // Closest points on two faces can be arbitrary. The faces alone identify the pair.
+        measurementPoints = selectedFaces.count == 2 ? [] : (result?.points ?? [])
         refreshVectorOverlay()
     }
 
@@ -440,6 +449,7 @@ class CADSceneView: SCNView {
         guard target != currentHover else { return }
         currentHover = target
         applyHighlight(target)
+        refreshVectorOverlay()
         hoverDidChange(target)
         onHover?(target)
     }
@@ -456,6 +466,7 @@ class CADSceneView: SCNView {
         highlightedEdgePoints = []
         highlightedVertex = nil
 
+        guard let target, !selection.contains(target) else { return }
         switch target {
         case .face(let index, _):
             faceHighlightNode = addFaceHighlightNode(index: index, name: "CADFaceHighlight")
@@ -463,10 +474,7 @@ class CADSceneView: SCNView {
             highlightedEdgePoints = asset?.edgePoints(index: index) ?? []
         case .vertex(_, let position):
             highlightedVertex = position
-        case nil:
-            break
         }
-        refreshVectorOverlay()
     }
 
     private func addFaceHighlightNode(index: Int, name: String) -> SCNNode? {
@@ -487,18 +495,35 @@ class CADSceneView: SCNView {
         overlayRenderer.state.set(CADOverlayModel(
             edgePolyline: highlightedEdgePoints.map(\.simdVector),
             vertex: highlightedVertex?.simdVector,
-            pendingEdgePolyline: pendingEdgePoints.map(\.simdVector),
-            pendingVertex: pendingVertex?.simdVector,
+            selectedEdges: selectedEdges,
+            selectedVertices: selectedVertices,
             measurement: measurementPoints.map(\.simdVector),
             axisProbeLength: axisProbeLength,
             viewportSize: bounds.size
         ))
-        // Overlay-only changes leave SceneKit's scene graph untouched.
-        // On iOS the rect overload does not wake an idle SCNView.
+        requestOverlayFrame()
+    }
+
+    /// Asks for one frame after an overlay-only change, which leaves the scene
+    /// graph untouched. On the Mac, invalidating the view does not reliably
+    /// wake an idle SCNView. A transform change does, as camera moves show, so
+    /// nudge an empty node: SceneKit then draws on demand, with no continuous
+    /// rendering.
+    private func requestOverlayFrame() {
         #if os(iOS)
         setNeedsDisplay()
         #else
-        setNeedsDisplay(bounds)
+        if let root = scene?.rootNode {
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0
+            SCNTransaction.disableActions = true
+            if frameRequestNode.parent !== root { root.addChildNode(frameRequestNode) }
+            frameRequestNode.simdPosition.x = frameRequestNode.simdPosition.x == 0 ? 0.001 : 0
+            SCNTransaction.commit()
+        } else {
+            frameRequestNode.removeFromParentNode()
+        }
+        needsDisplay = true
         #endif
     }
 }

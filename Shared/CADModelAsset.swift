@@ -270,7 +270,10 @@ final class CADModelAsset: @unchecked Sendable {
     /// B-Rep vertices, derived from the end points of every exact edge
     /// polyline and de-duplicated on a tolerance grid (O(n); large STEP
     /// assemblies have tens of thousands of edges). These are the only snap
-    /// targets for point-to-point measurement.
+    /// targets for point-to-point measurement. In a drawing, a closed outline
+    /// (circle, full ellipse, loop) adds nothing: where its samples start and
+    /// end is not a point of the drawing. An open edge ending there still
+    /// adds that point.
     private(set) lazy var topologicalVertices: [SCNVector3] = {
         let minimum = bounds.minimum.sceneVector.simdVector
         let maximum = bounds.maximum.sceneVector.simdVector
@@ -284,6 +287,7 @@ final class CADModelAsset: @unchecked Sendable {
             let first = Int(edge.firstPoint)
             let count = Int(edge.pointCount)
             guard count > 0, first + count <= points.count else { continue }
+            if isPlanar, count > 2, simd_distance(points[first], points[first + count - 1]) <= cell { continue }
             for candidate in [points[first], points[first + count - 1]] {
                 let key = SIMD3<Int32>((candidate - minimum) / cell, rounding: .toNearestOrEven)
                 if seen.insert(key).inserted {
@@ -622,12 +626,13 @@ final class CADModelAsset: @unchecked Sendable {
     /// any combination), with the closest point on each.
     func distance(from a: CADMeasureEntity, to b: CADMeasureEntity) throws -> CADFaceDistance {
         guard let handle else {
-            // Drawings: only point-to-point is available, done in Swift.
-            guard a.kind == CADMeasureEntityKindPoint.rawValue, b.kind == CADMeasureEntityKindPoint.rawValue else {
-                throw CADModelError.loadFailed("Drawings only support point-to-point measurement.")
+            var result = CADFaceDistance()
+            let status = CADBridgeDrawingMeasureDistance(edges, edges.count, polylinePoints, polylinePoints.count,
+                                                          a, b, &result)
+            guard status == CADBridgeStatusOK else {
+                throw CADModelError.loadFailed("The distance between those drawing features could not be measured.")
             }
-            let delta = b.point.simdDouble - a.point.simdDouble
-            return CADFaceDistance(distance: simd_length(delta), pointOnFaceA: a.point, pointOnFaceB: b.point)
+            return result
         }
         let (status, result, detail) = bridgeQueue.sync {
             var result = CADFaceDistance()

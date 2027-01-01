@@ -10,11 +10,11 @@ The iOS 26+ app opens STEP, IGES, BREP, STL and DXF from Files. Choose **Try Sam
 - Tap anywhere on the top-right cube to open the View menu. Choose a standard view, switch projection or change the orbit pivot.
 - Tap a vertex, edge or face to measure it. Hold and drag to aim with the iOS magnifier, then lift to select. Tap a second feature for distance or angle. Tap the readout to copy it or tap empty space to clear.
 - Use the ruler to choose a selection filter, units, precision, radius or diameter, distance or angle and additional details. Choose **Edges** when a nearby vertex keeps getting selected.
-- DXF supports individual edges and vertex-to-vertex distance. STL is mesh-only.
+- In DXF, tap two points, lines, arcs or circles to measure the shortest distance between them. Tap the middle of a polyline side to select it. STL is mesh-only.
 
 Look for the unsigned iOS IPA in [GitHub Releases](https://github.com/lflanagan/CADQuickLook/releases). Sign it with your own certificate and provisioning profile before installing, or build from source.
 
-Build on Apple silicon with Xcode 26 or later. The first build compiles Open CASCADE 7.9.3 from source for the selected SDK. The libraries stay in `.build/ios` and can be reused across app builds.
+Build on Apple silicon with Xcode 26 or later. Use Xcode 27.1 or later for the full iPhone Duo layout, which iOS enables only for apps built with the iOS 27.1 SDK or newer. The first build compiles Open CASCADE 7.9.3 from source for the selected SDK. The libraries stay in `.build/ios` and can be reused across app builds.
 
 ```sh
 brew install cmake ninja xcodegen
@@ -32,7 +32,7 @@ Select **CADQuickLookiOS**, choose a development team under Signing & Capabiliti
 - Hover for a measurement: edge length, circle or cylinder diameter, face area, vertex position; click two entities for the distance or angle between them; ⌘C copies the value with its unit
 - Display options: shaded with or without edges, unshaded, translucent, wireframe; hidden edges visible or removed; tangent edges visible, phantom, or removed
 - STEP assembly placement and part colours through Open CASCADE
-- DXF drawings with layer colours, text, dimensions, and hatch boundaries
+- DXF drawings with layer colours, text, dimensions, and hatch boundaries. Measure between points, lines, arcs and circles, including individual polyline sides.
 - View menu shortcuts (⌘1–⌘7 standard views, ⌘0 fit, P projection, E edges), Open Recent, drag and drop, one window per file
 - Large STEP, IGES and BREP models open in about a second the second time: a model cache keeps the processed model, never stores file names, stays under a size you choose (2 GB by default) and drops entries unused for 30 days
 - STL files are viewed as meshes: no edges or measurements, but multi-million-triangle scans open in seconds

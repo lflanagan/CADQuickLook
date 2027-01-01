@@ -137,9 +137,6 @@ final class CADViewerSurface: NSView {
             self?.show(result)
             sceneView?.updateMeasurementOverlay(result)
         }
-        session.onPendingChanged = { [weak sceneView] target in
-            sceneView?.updatePendingSelection(target)
-        }
         measurementSession = session
         show(nil)
 
@@ -310,8 +307,8 @@ final class CADViewerSurface: NSView {
     private func flashCopied() {
         guard !resultCard.isHidden else { return }
         copyFlashTimer?.invalidate()
-        let from = NSColor.systemOrange.usingColorSpace(.sRGB) ?? .systemOrange
-        let to = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
+        let from = resolved(.systemOrange)
+        let to = resolved(.labelColor)
         let duration = 0.55
         let start = CACurrentMediaTime()
         measureValue.textColor = from
@@ -322,11 +319,22 @@ final class CADViewerSurface: NSView {
                 let eased = 1 - pow(1 - t, 3)
                 self.measureValue.textColor = from.blended(withFraction: eased, of: to) ?? to
                 if t >= 1 {
+                    // The dynamic colour again, so it follows later appearance changes.
+                    self.measureValue.textColor = .labelColor
                     self.copyFlashTimer?.invalidate()
                     self.copyFlashTimer = nil
                 }
             }
         }
+    }
+
+    /// `color` as fixed sRGB in this view's appearance, which can differ from the app's.
+    private func resolved(_ color: NSColor) -> NSColor {
+        var result = color
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            result = color.usingColorSpace(.sRGB) ?? color
+        }
+        return result
     }
 
     private func show(_ result: SmartMeasurementResult?) {

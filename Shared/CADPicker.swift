@@ -64,8 +64,13 @@ struct CADPicker {
             .boundingBoxOnly: false
         ]).first
         let visibleDepth = faceHit.flatMap { projector.project($0.worldCoordinates.simdVector)?.depth }
+        if asset.isPlanar, mode == .automatic {
+            return drawingTarget(at: screenPoint, projector: projector)
+        }
         if mode == .automatic || mode == .vertices,
-           let vertex = nearestVertex(to: screenPoint, noFartherThan: visibleDepth, projector: projector) { return vertex }
+           let vertex = nearestVertex(to: screenPoint, noFartherThan: visibleDepth, projector: projector)?.target {
+            return vertex
+        }
         if mode == .automatic || mode == .edges,
            let edge = nearestEdge(to: screenPoint, noFartherThan: visibleDepth, projector: projector) { return edge }
         guard mode == .automatic || mode == .faces, let faceHit,
@@ -74,11 +79,24 @@ struct CADPicker {
         return .face(index: Int(asset.triangles[triangle].faceIndex), position: faceHit.worldCoordinates)
     }
 
+    /// Drawing dashes are often shorter on screen than the vertex snap circle,
+    /// so a vertex-first rule would never let their middles through. With a
+    /// line under the pointer, an end point only wins within a third of that
+    /// line's screen length, which leaves the middle third to the line.
+    private func drawingTarget(at screenPoint: CGPoint, projector: CADScreenProjector) -> SmartSelectionTarget? {
+        let vertex = nearestVertex(to: screenPoint, noFartherThan: nil, projector: projector)
+        let edge = nearestEdge(to: screenPoint, noFartherThan: nil, projector: projector)
+        guard let vertex else { return edge }
+        guard let edge, case .edge(let index, _) = edge else { return vertex.target }
+        let capture = min(vertexRadius, screenLength(ofEdge: index, projector: projector) / 3)
+        return vertex.distance <= capture ? vertex.target : edge
+    }
+
     private func nearestVertex(
         to screenPoint: CGPoint,
         noFartherThan visibleDepth: Float?,
         projector: CADScreenProjector
-    ) -> SmartSelectionTarget? {
+    ) -> (target: SmartSelectionTarget, distance: CGFloat)? {
         let tolerance = depthTolerance
         var bestDistance = vertexRadius
         var best: SmartSelectionTarget?
@@ -86,12 +104,31 @@ struct CADPicker {
             guard let projected = projector.project(vertex.simdVector) else { continue }
             if let visibleDepth, projected.depth > visibleDepth + tolerance { continue }
             let distance = hypot(projected.point.x - screenPoint.x, projected.point.y - screenPoint.y)
-            if distance < bestDistance {
-                bestDistance = distance
-                best = .vertex(index: index, position: vertex)
-            }
+            guard distance < bestDistance else { continue }
+            bestDistance = distance
+            best = .vertex(index: index, position: vertex)
         }
-        return best
+        return best.map { ($0, bestDistance) }
+    }
+
+    /// Screen length of an edge, measured only until it exceeds
+    /// `3 * vertexRadius`: past that the caller's capture radius is
+    /// `vertexRadius` whatever the rest adds.
+    private func screenLength(ofEdge index: Int, projector: CADScreenProjector) -> CGFloat {
+        let edge = asset.edges[index]
+        let points = asset.polylineSimd
+        let first = Int(edge.firstPoint)
+        let count = Int(edge.pointCount)
+        guard count > 1, first + count <= points.count else { return 0 }
+        var length: CGFloat = 0
+        var previous = projector.project(points[first])?.point
+        for offset in (first + 1)..<(first + count) {
+            let next = projector.project(points[offset])?.point
+            if let previous, let next { length += hypot(next.x - previous.x, next.y - previous.y) }
+            if length > 3 * vertexRadius { return length }
+            previous = next
+        }
+        return length
     }
 
     private func nearestEdge(

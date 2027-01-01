@@ -291,6 +291,13 @@ CADBridgeStatus CADBridgeModelMeasureDistance(CADBridgeModel *model,
                                               CADMeasureEntity b,
                                               CADFaceDistance *result);
 
+/// Minimum distance between two DXF points, finite lines, circles or arcs.
+/// Edge indices refer to the drawing's scaled edge and point buffers.
+CADBridgeStatus CADBridgeDrawingMeasureDistance(const CADEdgePolyline *edges, size_t edgeCount,
+                                                const CADPoint3D *points, size_t pointCount,
+                                                CADMeasureEntity a, CADMeasureEntity b,
+                                                CADFaceDistance *result);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

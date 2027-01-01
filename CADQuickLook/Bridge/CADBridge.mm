@@ -2,6 +2,7 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
@@ -13,6 +14,7 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
+#include <GC_MakeArcOfCircle.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom2d_Curve.hxx>
@@ -28,6 +30,7 @@
 #include <Geom_SphericalSurface.hxx>
 #include <Geom_ToroidalSurface.hxx>
 #include <Geom_Surface.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <IGESControl_Reader.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <Poly_Triangulation.hxx>
@@ -57,6 +60,8 @@
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
+#include <gp.hxx>
+#include <gp_Ax2.hxx>
 #include <gp_Pnt2d.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -1823,6 +1828,47 @@ bool resolveEntity(const CADBridgeModel& model, const CADMeasureEntity& entity, 
     }
 }
 
+bool measureShapes(const TopoDS_Shape& a, const TopoDS_Shape& b, CADFaceDistance& result) {
+    BRepExtrema_DistShapeShape distance(a, b);
+    if (!distance.IsDone() || distance.NbSolution() < 1) return false;
+    result.distance = distance.Value();
+    result.pointOnFaceA = point(distance.PointOnShape1(1));
+    result.pointOnFaceB = point(distance.PointOnShape2(1));
+    return true;
+}
+
+// DXF has no persistent B-Rep. Construct only the two selected primitives,
+// using the samples on the curve rather than measuring between display chords.
+TopoDS_Shape drawingShape(CADMeasureEntity entity, const CADEdgePolyline *edges, size_t edgeCount,
+                          const CADPoint3D *points, size_t pointCount) {
+    if (entity.kind == CADMeasureEntityKindPoint) {
+        return BRepBuilderAPI_MakeVertex(gp_Pnt(entity.point.x, entity.point.y, 0)).Vertex();
+    }
+    if (entity.kind != CADMeasureEntityKindEdge || entity.index >= edgeCount) return {};
+    const auto& edge = edges[entity.index];
+    const size_t first = edge.firstPoint, count = edge.pointCount;
+    if (count < 2 || first > pointCount || count > pointCount - first) return {};
+    auto sample = [&](size_t i) {
+        const auto& p = points[first + i];
+        return gp_Pnt(p.x, p.y, 0);
+    };
+    const auto start = sample(0), end = sample(count - 1);
+    if (count == 2) {
+        if (start.IsEqual(end, Precision::Confusion())) return BRepBuilderAPI_MakeVertex(start).Vertex();
+        return BRepBuilderAPI_MakeEdge(start, end).Edge();
+    }
+    if (!edge.isCircular || edge.exactDiameter <= 0) return {};
+    const auto middle = sample(count / 2);
+    if (std::abs(edge.exactLength / edge.exactDiameter - M_PI) <= Precision::Angular()) {
+        // DXFDrawing samples full circles at an even number of intervals.
+        const gp_Pnt center((start.XYZ() + middle.XYZ()) * 0.5);
+        return BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(center, gp::DZ()), edge.exactDiameter / 2)).Edge();
+    }
+    GC_MakeArcOfCircle arc(start, middle, end);
+    if (!arc.IsDone()) return {};
+    return BRepBuilderAPI_MakeEdge(arc.Value()).Edge();
+}
+
 } // namespace
 
 CADBridgeStatus CADBridgeModelMeasureDistance(CADBridgeModel *model,
@@ -1839,14 +1885,10 @@ CADBridgeStatus CADBridgeModelMeasureDistance(CADBridgeModel *model,
         if (!resolveEntity(*model, a, shapeA) || !resolveEntity(*model, b, shapeB)) {
             return fail(*model, CADBridgeStatusOutOfRange, "Measurement entity is out of range.");
         }
-        BRepExtrema_DistShapeShape distance(shapeA, shapeB);
-        if (!distance.IsDone() || distance.NbSolution() < 1) {
+        if (!measureShapes(shapeA, shapeB, *result)) {
             return fail(*model, CADBridgeStatusMeasurementFailed,
                         "Open CASCADE could not compute the minimum distance.");
         }
-        result->distance = distance.Value();
-        result->pointOnFaceA = point(distance.PointOnShape1(1));
-        result->pointOnFaceB = point(distance.PointOnShape2(1));
         model->error.clear();
         return CADBridgeStatusOK;
     } catch (const Standard_Failure& exception) {
@@ -1857,6 +1899,21 @@ CADBridgeStatus CADBridgeModelMeasureDistance(CADBridgeModel *model,
                     std::string("CAD measurement error: ") + exception.what());
     } catch (...) {
         return fail(*model, CADBridgeStatusMeasurementFailed, "Unknown measurement error.");
+    }
+}
+
+CADBridgeStatus CADBridgeDrawingMeasureDistance(const CADEdgePolyline *edges, size_t edgeCount,
+                                                const CADPoint3D *points, size_t pointCount,
+                                                CADMeasureEntity a, CADMeasureEntity b,
+                                                CADFaceDistance *result) {
+    if (!edges || !points || !result) return CADBridgeStatusInvalidArgument;
+    try {
+        const auto first = drawingShape(a, edges, edgeCount, points, pointCount);
+        const auto second = drawingShape(b, edges, edgeCount, points, pointCount);
+        if (first.IsNull() || second.IsNull()) return CADBridgeStatusUnsupportedFormat;
+        return measureShapes(first, second, *result) ? CADBridgeStatusOK : CADBridgeStatusMeasurementFailed;
+    } catch (...) {
+        return CADBridgeStatusMeasurementFailed;
     }
 }
 
